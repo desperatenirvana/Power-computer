@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>基岩版力量伤害计算器</title>
+    <style>
+        :root { color-scheme: dark; }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            background: #12141a;
+            color: #e8eaed;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 16px;
+        }
+        .card {
+            background: #1e2128;
+            border-radius: 16px;
+            padding: 28px 24px;
+            width: 100%;
+            max-width: 480px;
+            box-shadow: 0 8px 32px rgba(0,0,0,.4);
+        }
+        h1 {
+            font-size: 1.25rem;
+            font-weight: 600;
+            margin-bottom: 4px;
+            color: #fff;
+        }
+        .subtitle {
+            font-size: .8rem;
+            color: #9aa0a6;
+            margin-bottom: 24px;
+        }
+        .field { margin-bottom: 18px; }
+        label {
+            display: block;
+            font-size: .85rem;
+            color: #bdc1c6;
+            margin-bottom: 6px;
+        }
+        input {
+            width: 100%;
+            padding: 12px 14px;
+            border: 1px solid #3c4043;
+            border-radius: 10px;
+            background: #2d3139;
+            color: #fff;
+            font-size: 1rem;
+            outline: none;
+            transition: border-color .2s;
+        }
+        input:focus { border-color: #8ab4f8; }
+        input::placeholder { color: #6b7075; }
+        button {
+            width: 100%;
+            padding: 14px;
+            border: none;
+            border-radius: 10px;
+            background: #8ab4f8;
+            color: #12141a;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background .2s;
+            margin-top: 6px;
+        }
+        button:hover { background: #aecbfa; }
+        button:active { background: #7baaf7; }
+        .output {
+            margin-top: 22px;
+            background: #12141a;
+            border-radius: 12px;
+            padding: 18px;
+            display: none;
+        }
+        .output.show { display: block; }
+        .out-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            padding: 8px 0;
+            border-bottom: 1px solid #2d3139;
+            gap: 12px;
+        }
+        .out-row:last-child { border-bottom: none; }
+        .out-label {
+            font-size: .8rem;
+            color: #9aa0a6;
+            flex-shrink: 0;
+        }
+        .out-value {
+            font-size: .95rem;
+            font-weight: 600;
+            color: #fff;
+            text-align: right;
+            word-break: break-all;
+        }
+        .out-value.cn { color: #fdd663; }
+        .out-value.sci { color: #81c995; }
+        .error {
+            color: #f28b82;
+            font-size: .85rem;
+            margin-top: 10px;
+            display: none;
+        }
+        .error.show { display: block; }
+    </style>
+</head>
+<body>
+<div class="card">
+    <h1>⚔️ 基岩版力量伤害计算器</h1>
+    <p class="subtitle">递归精确整数运算 · 中文大数单位 · 科学记数法</p>
+
+    <div class="field">
+        <label for="base">基础攻击力</label>
+        <input id="base" type="number" inputmode="numeric" placeholder="请输入基础攻击力" min="0">
+    </div>
+    <div class="field">
+        <label for="level">力量效果等级</label>
+        <input id="level" type="number" inputmode="numeric" placeholder="请输入效果等级" min="0">
+    </div>
+
+    <button id="calcBtn">计算最终伤害</button>
+    <p class="error" id="errorMsg"></p>
+
+    <div class="output" id="output">
+        <div class="out-row">
+            <span class="out-label">基础攻击力</span>
+            <span class="out-value" id="outBase">—</span>
+        </div>
+        <div class="out-row">
+            <span class="out-label">力量等级</span>
+            <span class="out-value" id="outLevel">—</span>
+        </div>
+        <div class="out-row">
+            <span class="out-label">最终伤害</span>
+            <span class="out-value" id="outRaw">—</span>
+        </div>
+        <div class="out-row">
+            <span class="out-label">中文读数</span>
+            <span class="out-value cn" id="outChinese">—</span>
+        </div>
+        <div class="out-row">
+            <span class="out-label">科学记数法</span>
+            <span class="out-value sci" id="outSci">—</span>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    'use strict';
+
+    // ---------- 中文大数单位表 ----------
+    const UNITS_WAN = [
+        [68n, '无量'], [64n, '不可思议'], [60n, '那由他'],
+        [56n, '阿僧祇'], [52n, '恒河沙'], [48n, '极'],
+        [44n, '载'], [40n, '正'], [36n, '涧'],
+        [32n, '沟'], [28n, '穰'], [24n, '秭'],
+        [20n, '垓'], [16n, '京'], [12n, '兆'],
+        [8n, '亿'], [4n, '万']
+    ];
+
+    const UNITS_SHANG = [
+        [4096n, '载'], [2048n, '正'], [1024n, '涧'],
+        [512n, '沟'], [256n, '穰'], [128n, '秭'],
+        [64n, '垓'], [32n, '京'], [16n, '兆'], [8n, '亿']
+    ];
+
+    // ---------- 核心计算 ----------
+    function calculateDamage(base, level) {
+        let d = BigInt(base);
+        const L = BigInt(level);
+        for (let i = 0n; i < L; i++) {
+            d = (d * 13n + 10n) / 10n;
+        }
+        return d;
+    }
+
+    // ---------- 格式化工具 ----------
+    function formatWithUnits(n, units) {
+        if (n === 0n) return '0';
+        const nStr = n.toString();
+        const digits = nStr.length;
+
+        for (const [power, name] of units) {
+            if (BigInt(digits) > power) {
+                const coeffLen = digits - Number(power);
+                let coeffStr, fracStr = '';
+                if (coeffLen > 6) {
+                    coeffStr = nStr.slice(0, 1) + '.' + nStr.slice(1, 4) + '...';
+                } else {
+                    coeffStr = nStr.slice(0, coeffLen);
+                    const remainder = nStr.slice(coeffLen);
+                    if (remainder.length > 0) {
+                        fracStr = '.' + remainder.slice(0, 2).padEnd(2, '0');
+                    }
+                }
+                return coeffStr + fracStr + ' ' + name;
+            }
+        }
+        return null;
+    }
+
+    function formatScientific(n) {
+        if (n === 0n) return '0';
+        const sign = n < 0n ? '-' : '';
+        const nStr = (n < 0n ? -n : n).toString();
+        const digits = nStr.length;
+        const exponent = digits - 1;
+        let mantissa;
+        if (digits > 1) {
+            mantissa = nStr[0] + '.' + nStr.slice(1, 4);
+        } else {
+            mantissa = nStr[0];
+        }
+        return sign + mantissa + ' × 10^' + exponent;
+    }
+
+    function formatChinese(n) {
+        if (n === 0n) return '0';
+        const nStr = (n < 0n ? -n : n).toString();
+        const digits = nStr.length;
+
+        if (digits <= 73) {
+            const res = formatWithUnits(n, UNITS_WAN);
+            if (res) return res;
+        }
+        if (digits <= 4097) {
+            const res = formatWithUnits(n, UNITS_SHANG);
+            if (res) return res;
+        }
+        return formatScientific(n);
+    }
+
+    // ---------- DOM 交互 ----------
+    const $ = (id) => document.getElementById(id);
+    const baseInput = $('base');
+    const levelInput = $('level');
+    const calcBtn = $('calcBtn');
+    const output = $('output');
+    const errorMsg = $('errorMsg');
+
+    function showError(msg) {
+        errorMsg.textContent = msg;
+        errorMsg.classList.add('show');
+        output.classList.remove('show');
+    }
+
+    function clearError() {
+        errorMsg.classList.remove('show');
+    }
+
+    function doCalculate() {
+        clearError();
+        const baseVal = baseInput.value.trim();
+        const levelVal = levelInput.value.trim();
+
+        // 如果两个都没填，不报错，直接返回（防止用户点着玩或者刚打开页面）
+        if (!baseVal && !levelVal) return;
+
+        if (!baseVal || !levelVal) {
+            showError('请同时填写基础攻击力和力量等级。');
+            return;
+        }
+
+        const base = Number(baseVal);
+        const level = Number(levelVal);
+
+        if (!Number.isInteger(base) || base < 0) {
+            showError('基础攻击力必须是非负整数。');
+            return;
+        }
+        if (!Number.isInteger(level) || level < 0) {
+            showError('力量等级必须是非负整数。');
+            return;
+        }
+
+        try {
+            const result = calculateDamage(base, level);
+            const rawStr = result.toString();
+            const chineseStr = formatChinese(result);
+            const sciStr = formatScientific(result);
+
+            $('outBase').textContent = base;
+            $('outLevel').textContent = level;
+            if (rawStr.length > 200) {
+                $('outRaw').textContent = rawStr.slice(0, 50) + ' … (共 ' + rawStr.length + ' 位)';
+            } else {
+                $('outRaw').textContent = rawStr;
+            }
+            $('outChinese').textContent = chineseStr;
+            $('outSci').textContent = sciStr;
+
+            output.classList.add('show');
+        } catch (e) {
+            showError('计算出错：' + e.message);
+        }
+    }
+
+    calcBtn.addEventListener('click', doCalculate);
+
+    // 回车快捷计算
+    [baseInput, levelInput].forEach(function (el) {
+        el.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') doCalculate();
+        });
+    });
+
+    // 注意：这里移除了页面加载后自动触发 doCalculate 的代码
+})();
+</script>
+</body>
+</html>
